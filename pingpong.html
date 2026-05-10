@@ -1,0 +1,1000 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NEON PONG — Arcade Edition</title>
+<style>
+  /* =============================================
+     FONTS & CSS VARIABLES
+  ============================================= */
+  @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Share+Tech+Mono&display=swap');
+
+  :root {
+    --neon-cyan:    #00f5ff;
+    --neon-pink:    #ff006e;
+    --neon-yellow:  #ffe600;
+    --neon-green:   #39ff14;
+    --bg-dark:      #03020a;
+    --bg-mid:       #07051a;
+    --panel-bg:     rgba(0,245,255,0.04);
+    --border-glow:  0 0 8px var(--neon-cyan), 0 0 24px rgba(0,245,255,0.35);
+    --text-glow:    0 0 8px var(--neon-cyan), 0 0 20px var(--neon-cyan);
+    --font-display: 'Orbitron', monospace;
+    --font-mono:    'Share Tech Mono', monospace;
+  }
+
+  /* =============================================
+     RESET & BASE
+  ============================================= */
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%;
+    background: var(--bg-dark);
+    color: #fff;
+    font-family: var(--font-mono);
+    overflow: hidden;
+    user-select: none;
+  }
+
+  /* =============================================
+     ANIMATED GRID BACKGROUND
+  ============================================= */
+  #bg-grid {
+    position: fixed; inset: 0; z-index: 0;
+    background-image:
+      linear-gradient(rgba(0,245,255,0.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,245,255,0.04) 1px, transparent 1px);
+    background-size: 50px 50px;
+    animation: gridScroll 20s linear infinite;
+  }
+  @keyframes gridScroll { to { background-position: 50px 50px; } }
+
+  /* Radial vignette overlay */
+  #bg-vignette {
+    position: fixed; inset: 0; z-index: 1;
+    background: radial-gradient(ellipse at center,
+      transparent 30%, rgba(3,2,10,0.85) 100%);
+    pointer-events: none;
+  }
+
+  /* Floating orbs */
+  .orb {
+    position: fixed; border-radius: 50%; filter: blur(80px);
+    opacity: 0.18; z-index: 0; animation: orbFloat 12s ease-in-out infinite alternate;
+  }
+  .orb-1 { width: 400px; height: 400px; background: var(--neon-cyan);  top:-100px; left:-100px; animation-delay:0s; }
+  .orb-2 { width: 350px; height: 350px; background: var(--neon-pink);  bottom:-80px; right:-80px; animation-delay:-6s; }
+  .orb-3 { width: 250px; height: 250px; background: var(--neon-yellow); top:40%; left:40%; animation-delay:-3s; }
+  @keyframes orbFloat { from { transform: translate(0,0) scale(1); } to { transform: translate(30px,40px) scale(1.1); } }
+
+  /* =============================================
+     WRAPPER & LAYOUT
+  ============================================= */
+  #app {
+    position: relative; z-index: 10;
+    width: 100vw; height: 100vh;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+  }
+
+  /* =============================================
+     SCREENS (start / game-over / mobile-warning)
+  ============================================= */
+  .screen {
+    position: absolute; inset: 0; z-index: 50;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    gap: 28px;
+    background: rgba(3,2,10,0.92);
+    backdrop-filter: blur(12px);
+    transition: opacity 0.5s, visibility 0.5s;
+  }
+  .screen.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+
+  .screen-title {
+    font-family: var(--font-display);
+    font-size: clamp(2.4rem, 6vw, 5rem);
+    font-weight: 900;
+    letter-spacing: 0.12em;
+    line-height: 1.1;
+    text-align: center;
+    background: linear-gradient(135deg, var(--neon-cyan) 0%, var(--neon-pink) 60%, var(--neon-yellow) 100%);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    filter: drop-shadow(0 0 18px rgba(0,245,255,0.7));
+    animation: titlePulse 3s ease-in-out infinite;
+  }
+  @keyframes titlePulse {
+    0%,100% { filter: drop-shadow(0 0 18px rgba(0,245,255,0.7)); }
+    50%      { filter: drop-shadow(0 0 38px rgba(255,0,110,0.9)); }
+  }
+
+  .screen-sub {
+    font-family: var(--font-display);
+    font-size: 0.85rem;
+    letter-spacing: 0.25em;
+    color: rgba(255,255,255,0.45);
+    text-transform: uppercase;
+  }
+
+  /* Difficulty selector */
+  .diff-row {
+    display: flex; gap: 14px;
+  }
+  .diff-btn {
+    font-family: var(--font-display);
+    font-size: 0.75rem;
+    letter-spacing: 0.15em;
+    padding: 10px 22px;
+    border: 1px solid rgba(0,245,255,0.35);
+    background: transparent;
+    color: rgba(0,245,255,0.6);
+    cursor: pointer;
+    border-radius: 4px;
+    transition: all 0.2s;
+    text-transform: uppercase;
+  }
+  .diff-btn:hover, .diff-btn.active {
+    background: rgba(0,245,255,0.12);
+    border-color: var(--neon-cyan);
+    color: var(--neon-cyan);
+    box-shadow: 0 0 14px rgba(0,245,255,0.45);
+  }
+
+  /* CTA buttons */
+  .cta-btn {
+    font-family: var(--font-display);
+    font-size: 0.9rem;
+    font-weight: 700;
+    letter-spacing: 0.2em;
+    padding: 14px 48px;
+    border: 2px solid var(--neon-cyan);
+    background: transparent;
+    color: var(--neon-cyan);
+    cursor: pointer;
+    border-radius: 4px;
+    text-transform: uppercase;
+    position: relative; overflow: hidden;
+    transition: color 0.25s;
+  }
+  .cta-btn::before {
+    content: ''; position: absolute; inset: 0;
+    background: var(--neon-cyan);
+    transform: scaleX(0); transform-origin: left;
+    transition: transform 0.25s ease;
+  }
+  .cta-btn:hover::before { transform: scaleX(1); }
+  .cta-btn:hover { color: var(--bg-dark); box-shadow: 0 0 28px rgba(0,245,255,0.6); }
+  .cta-btn span { position: relative; z-index: 1; }
+
+  .winner-text {
+    font-family: var(--font-display);
+    font-size: clamp(1.2rem, 3vw, 2.2rem);
+    font-weight: 700;
+    letter-spacing: 0.15em;
+    text-align: center;
+  }
+  .winner-text.player  { color: var(--neon-cyan);  text-shadow: var(--text-glow); }
+  .winner-text.ai      { color: var(--neon-pink);  text-shadow: 0 0 8px var(--neon-pink), 0 0 20px var(--neon-pink); }
+
+  /* Mobile warning */
+  #mobile-warning {
+    display: none;
+    font-family: var(--font-display);
+    font-size: 0.8rem;
+    letter-spacing: 0.12em;
+    color: var(--neon-yellow);
+    text-align: center;
+    padding: 10px 20px;
+    border: 1px solid rgba(255,230,0,0.4);
+    border-radius: 4px;
+    box-shadow: 0 0 12px rgba(255,230,0,0.25);
+    max-width: 340px;
+  }
+  @media (max-width: 700px) { #mobile-warning { display: block; } }
+
+  /* =============================================
+     HUD (scores, FPS, controls)
+  ============================================= */
+  #hud {
+    position: absolute; top: 0; left: 0; right: 0;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 24px;
+    z-index: 20;
+    pointer-events: none;
+  }
+
+  .hud-side {
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+    pointer-events: none;
+  }
+  .hud-label {
+    font-size: 0.6rem; letter-spacing: 0.3em;
+    color: rgba(255,255,255,0.35);
+    text-transform: uppercase;
+  }
+  .hud-score {
+    font-family: var(--font-display);
+    font-size: clamp(2.4rem, 5vw, 4rem);
+    font-weight: 900;
+    line-height: 1;
+  }
+  #score-player { color: var(--neon-cyan); text-shadow: var(--text-glow); }
+  #score-ai     { color: var(--neon-pink); text-shadow: 0 0 8px var(--neon-pink), 0 0 20px var(--neon-pink); }
+
+  .hud-center {
+    display: flex; flex-direction: column; align-items: center; gap: 6px;
+  }
+  .hud-divider {
+    font-family: var(--font-display);
+    font-size: 1.6rem; color: rgba(255,255,255,0.15);
+  }
+  #fps-counter {
+    font-size: 0.58rem; letter-spacing: 0.2em;
+    color: rgba(255,255,255,0.25);
+  }
+
+  /* Controls strip */
+  #controls-hud {
+    position: absolute; bottom: 12px; left: 50%;
+    transform: translateX(-50%);
+    display: flex; gap: 16px; align-items: center;
+    z-index: 20;
+    pointer-events: all;
+  }
+  .ctrl-btn {
+    font-family: var(--font-display);
+    font-size: 0.6rem; letter-spacing: 0.18em;
+    padding: 6px 16px;
+    border: 1px solid rgba(255,255,255,0.15);
+    background: rgba(255,255,255,0.04);
+    color: rgba(255,255,255,0.45);
+    cursor: pointer; border-radius: 3px;
+    text-transform: uppercase;
+    transition: all 0.2s;
+  }
+  .ctrl-btn:hover {
+    border-color: var(--neon-cyan);
+    color: var(--neon-cyan);
+    background: rgba(0,245,255,0.08);
+    box-shadow: 0 0 10px rgba(0,245,255,0.3);
+  }
+  .ctrl-btn.active {
+    border-color: var(--neon-yellow);
+    color: var(--neon-yellow);
+    background: rgba(255,230,0,0.08);
+  }
+
+  /* =============================================
+     CANVAS WRAPPER
+  ============================================= */
+  #canvas-wrap {
+    position: relative;
+    border: 1px solid rgba(0,245,255,0.28);
+    border-radius: 6px;
+    box-shadow:
+      0 0 0 1px rgba(0,245,255,0.08),
+      0 0 30px rgba(0,245,255,0.2),
+      0 0 80px rgba(0,245,255,0.08),
+      inset 0 0 60px rgba(0,0,0,0.6);
+    transition: transform 0.05s;
+  }
+  #canvas-wrap.shake { animation: camShake 0.25s ease; }
+  @keyframes camShake {
+    0%  { transform: translate(0,0)    rotate(0deg); }
+    20% { transform: translate(-4px,3px) rotate(-0.4deg); }
+    40% { transform: translate(4px,-2px) rotate(0.3deg); }
+    60% { transform: translate(-3px,4px) rotate(-0.2deg); }
+    80% { transform: translate(3px,-3px) rotate(0.2deg); }
+    100%{ transform: translate(0,0)    rotate(0deg); }
+  }
+
+  #game-canvas { display: block; border-radius: 5px; }
+
+  /* Pause overlay on canvas */
+  #pause-overlay {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(3,2,10,0.7);
+    backdrop-filter: blur(6px);
+    border-radius: 5px;
+    opacity: 0; visibility: hidden;
+    transition: opacity 0.3s;
+  }
+  #pause-overlay.visible { opacity: 1; visibility: visible; }
+  #pause-overlay span {
+    font-family: var(--font-display);
+    font-size: clamp(1.5rem, 4vw, 3rem);
+    font-weight: 900;
+    letter-spacing: 0.3em;
+    color: var(--neon-cyan);
+    text-shadow: var(--text-glow);
+    animation: pauseBlink 1.2s ease-in-out infinite;
+  }
+  @keyframes pauseBlink { 0%,100%{opacity:1;} 50%{opacity:0.3;} }
+</style>
+</head>
+<body>
+
+<!-- Atmospheric background -->
+<div id="bg-grid"></div>
+<div class="orb orb-1"></div>
+<div class="orb orb-2"></div>
+<div class="orb orb-3"></div>
+<div id="bg-vignette"></div>
+
+<div id="app">
+
+  <!-- ── START SCREEN ───────────────────────── -->
+  <div class="screen" id="screen-start">
+    <div class="screen-title">NEON PONG</div>
+    <div class="screen-sub">Arcade Edition</div>
+
+    <div id="mobile-warning">⚠ Best experienced on desktop</div>
+
+    <div class="screen-sub" style="margin-top:8px">Select Difficulty</div>
+    <div class="diff-row">
+      <button class="diff-btn" data-diff="easy">Easy</button>
+      <button class="diff-btn active" data-diff="medium">Medium</button>
+      <button class="diff-btn" data-diff="hard">Hard</button>
+    </div>
+
+    <button class="cta-btn" id="btn-start"><span>Start Game</span></button>
+
+    <div class="screen-sub" style="font-size:0.7rem; margin-top:4px;">
+      W / S — Move Paddle &nbsp;|&nbsp; P — Pause &nbsp;|&nbsp; M — Music
+    </div>
+  </div>
+
+  <!-- ── GAME OVER SCREEN ───────────────────── -->
+  <div class="screen hidden" id="screen-gameover">
+    <div class="screen-title">GAME OVER</div>
+    <div class="winner-text" id="winner-text"></div>
+    <button class="cta-btn" id="btn-restart"><span>Play Again</span></button>
+  </div>
+
+  <!-- ── HUD ──────────────────────────────── -->
+  <div id="hud">
+    <div class="hud-side">
+      <div class="hud-label">Player</div>
+      <div class="hud-score" id="score-player">0</div>
+    </div>
+    <div class="hud-center">
+      <div class="hud-divider">:</div>
+      <div id="fps-counter">-- FPS</div>
+    </div>
+    <div class="hud-side">
+      <div class="hud-label">AI</div>
+      <div class="hud-score" id="score-ai">0</div>
+    </div>
+  </div>
+
+  <!-- ── CANVAS ───────────────────────────── -->
+  <div id="canvas-wrap">
+    <canvas id="game-canvas"></canvas>
+    <div id="pause-overlay"><span>PAUSED</span></div>
+  </div>
+
+  <!-- ── BOTTOM CONTROLS ──────────────────── -->
+  <div id="controls-hud">
+    <button class="ctrl-btn" id="btn-pause">⏸ Pause</button>
+    <button class="ctrl-btn" id="btn-music">♪ Music: ON</button>
+    <button class="ctrl-btn" id="btn-fullscreen">⛶ Fullscreen</button>
+    <span style="font-size:0.55rem;letter-spacing:0.15em;color:rgba(255,255,255,0.2);font-family:var(--font-mono)">First to 10 wins</span>
+  </div>
+
+</div><!-- #app -->
+
+<script>
+/* =================================================================
+   NEON PONG — Arcade Edition
+   Complete Vanilla JS Game Logic
+================================================================= */
+
+// ── Canvas Setup ──────────────────────────────────────────────
+const canvas = document.getElementById('game-canvas');
+const ctx    = canvas.getContext('2d');
+const wrap   = document.getElementById('canvas-wrap');
+
+// Fixed internal resolution; CSS scales it
+const BASE_W = 900;
+const BASE_H = 560;
+canvas.width  = BASE_W;
+canvas.height = BASE_H;
+
+function fitCanvas() {
+  const maxW = Math.min(window.innerWidth  * 0.96, BASE_W * 1.4);
+  const maxH = Math.min(window.innerHeight * 0.72, BASE_H * 1.4);
+  const scale = Math.min(maxW / BASE_W, maxH / BASE_H);
+  canvas.style.width  = (BASE_W * scale) + 'px';
+  canvas.style.height = (BASE_H * scale) + 'px';
+}
+fitCanvas();
+window.addEventListener('resize', fitCanvas);
+
+// ── Colours ───────────────────────────────────────────────────
+const C = {
+  bg:           '#03020a',
+  midLine:      'rgba(255,255,255,0.06)',
+  playerPaddle: '#00f5ff',
+  aiPaddle:     '#ff006e',
+  ball:         '#ffe600',
+  ballGlow:     'rgba(255,230,0,0.55)',
+  particlePool: ['#00f5ff','#ff006e','#ffe600','#39ff14'],
+};
+
+// ── Difficulty Presets ────────────────────────────────────────
+const DIFFICULTY = {
+  easy:   { aiSpeed: 3.2, aiReact: 0.35, mistakeChance: 0.018 },
+  medium: { aiSpeed: 5.0, aiReact: 0.60, mistakeChance: 0.008 },
+  hard:   { aiSpeed: 7.5, aiReact: 0.88, mistakeChance: 0.002 },
+};
+let currentDiff = 'medium';
+
+// ── Game State ────────────────────────────────────────────────
+let state       = 'idle'; // idle | playing | paused | gameover
+let playerScore = 0;
+let aiScore     = 0;
+const WIN_SCORE = 10;
+
+// ── Paddle ────────────────────────────────────────────────────
+const PADDLE_W  = 12;
+const PADDLE_H  = 90;
+const PADDLE_MARGIN = 22;
+
+const player = {
+  x: PADDLE_MARGIN,
+  y: BASE_H / 2 - PADDLE_H / 2,
+  dy: 0,      // velocity for smoothness
+  trail: [],  // previous y positions for motion blur
+};
+const ai = {
+  x: BASE_W - PADDLE_MARGIN - PADDLE_W,
+  y: BASE_H / 2 - PADDLE_H / 2,
+  dy: 0,
+  trail: [],
+  mistakeOffset: 0,   // deliberate error
+};
+
+// ── Ball ──────────────────────────────────────────────────────
+const BALL_R        = 9;
+const BALL_SPEED_0  = 5.5;
+const BALL_SPEED_MAX = 14;
+const SPEED_INC     = 0.22;
+
+const ball = {
+  x: BASE_W / 2, y: BASE_H / 2,
+  vx: 0, vy: 0,
+  speed: BALL_SPEED_0,
+  trail: [],   // {x,y,a} for particle/trail rendering
+};
+
+// ── Particles ─────────────────────────────────────────────────
+const particles = [];
+
+function spawnParticles(x, y, n, colorSet) {
+  for (let i = 0; i < n; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const spd   = 1.5 + Math.random() * 4;
+    particles.push({
+      x, y,
+      vx: Math.cos(angle) * spd,
+      vy: Math.sin(angle) * spd,
+      life: 1,
+      decay: 0.04 + Math.random() * 0.04,
+      r:    2 + Math.random() * 3,
+      color: colorSet[Math.floor(Math.random() * colorSet.length)],
+    });
+  }
+}
+
+// ── Web Audio (sound effects + music) ────────────────────────
+let audioCtx = null;
+let musicOn  = true;
+let musicOscNode = null, musicGainNode = null;
+
+function getAudioCtx() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  return audioCtx;
+}
+
+function playTone(freq, type, duration, vol = 0.4) {
+  try {
+    const ac  = getAudioCtx();
+    const osc = ac.createOscillator();
+    const g   = ac.createGain();
+    osc.connect(g); g.connect(ac.destination);
+    osc.type = type; osc.frequency.value = freq;
+    g.gain.setValueAtTime(vol, ac.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + duration);
+    osc.start(); osc.stop(ac.currentTime + duration);
+  } catch(e) {}
+}
+
+function sfxPaddleHit()  { playTone(440, 'square', 0.08, 0.3); }
+function sfxWallBounce() { playTone(280, 'sine',   0.06, 0.25); }
+function sfxScore()      { playTone(880, 'sine',   0.25, 0.4); playTone(660,'sine',0.25,0.3); }
+
+function startBgMusic() {
+  if (!musicOn) return;
+  try {
+    const ac = getAudioCtx();
+    const notes = [110, 138.6, 164.8, 130.8, 110, 123.5, 146.8, 155.6];
+    let idx = 0;
+    musicGainNode = ac.createGain();
+    musicGainNode.gain.value = 0.06;
+    musicGainNode.connect(ac.destination);
+
+    function nextNote() {
+      if (!musicOn) return;
+      musicOscNode = ac.createOscillator();
+      musicOscNode.type = 'sawtooth';
+      musicOscNode.frequency.value = notes[idx % notes.length];
+      musicOscNode.connect(musicGainNode);
+      musicOscNode.start();
+      musicOscNode.stop(ac.currentTime + 0.38);
+      musicOscNode.onended = nextNote;
+      idx++;
+    }
+    nextNote();
+  } catch(e) {}
+}
+
+function stopBgMusic() {
+  try {
+    if (musicOscNode) musicOscNode.disconnect();
+    if (musicGainNode) musicGainNode.disconnect();
+  } catch(e) {}
+}
+
+function toggleMusic() {
+  musicOn = !musicOn;
+  document.getElementById('btn-music').textContent = '♪ Music: ' + (musicOn ? 'ON' : 'OFF');
+  document.getElementById('btn-music').classList.toggle('active', !musicOn);
+  if (musicOn && state === 'playing') startBgMusic();
+  else stopBgMusic();
+}
+
+// ── Keys ──────────────────────────────────────────────────────
+const keys = {};
+window.addEventListener('keydown', e => {
+  keys[e.key] = true;
+  if (e.key === 'p' || e.key === 'P') togglePause();
+  if (e.key === 'm' || e.key === 'M') toggleMusic();
+  if (e.key === 'f' || e.key === 'F') toggleFullscreen();
+  if (['ArrowUp','ArrowDown','w','s',' '].includes(e.key)) e.preventDefault();
+});
+window.addEventListener('keyup', e => { keys[e.key] = false; });
+
+// ── Ball Reset ────────────────────────────────────────────────
+function resetBall(towardPlayer = true) {
+  ball.x = BASE_W / 2;
+  ball.y = BASE_H / 2;
+  ball.speed = BALL_SPEED_0;
+  ball.trail = [];
+  const angle = (Math.random() * 0.5 - 0.25); // ±14°
+  const dir   = towardPlayer ? -1 : 1;
+  ball.vx = dir * ball.speed * Math.cos(angle);
+  ball.vy = ball.speed * Math.sin(angle);
+}
+
+// ── Camera Shake ──────────────────────────────────────────────
+function cameraShake() {
+  wrap.classList.remove('shake');
+  void wrap.offsetWidth; // reflow
+  wrap.classList.add('shake');
+  setTimeout(() => wrap.classList.remove('shake'), 300);
+}
+
+// ── Score Update ──────────────────────────────────────────────
+function updateScoreDOM() {
+  document.getElementById('score-player').textContent = playerScore;
+  document.getElementById('score-ai').textContent     = aiScore;
+}
+
+// ── Game Init ─────────────────────────────────────────────────
+function initGame() {
+  playerScore = 0; aiScore = 0;
+  player.y  = BASE_H / 2 - PADDLE_H / 2; player.dy = 0; player.trail = [];
+  ai.y      = BASE_H / 2 - PADDLE_H / 2; ai.dy = 0;     ai.trail = [];
+  particles.length = 0;
+  updateScoreDOM();
+  resetBall(Math.random() < 0.5);
+}
+
+// ── Pause Toggle ──────────────────────────────────────────────
+function togglePause() {
+  if (state === 'playing') {
+    state = 'paused';
+    document.getElementById('pause-overlay').classList.add('visible');
+    document.getElementById('btn-pause').textContent = '▶ Resume';
+    stopBgMusic();
+  } else if (state === 'paused') {
+    state = 'playing';
+    document.getElementById('pause-overlay').classList.remove('visible');
+    document.getElementById('btn-pause').textContent = '⏸ Pause';
+    lastTime = performance.now();
+    startBgMusic();
+    requestAnimationFrame(loop);
+  }
+}
+
+// ── Fullscreen ────────────────────────────────────────────────
+function toggleFullscreen() {
+  if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
+  else if (document.exitFullscreen) document.exitFullscreen();
+}
+
+// ── Difficulty buttons ────────────────────────────────────────
+document.querySelectorAll('.diff-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.diff-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentDiff = btn.dataset.diff;
+  });
+});
+
+// ── UI Buttons ────────────────────────────────────────────────
+document.getElementById('btn-start').addEventListener('click', () => {
+  document.getElementById('screen-start').classList.add('hidden');
+  initGame();
+  state = 'playing';
+  startBgMusic();
+  lastTime = performance.now();
+  requestAnimationFrame(loop);
+});
+
+document.getElementById('btn-restart').addEventListener('click', () => {
+  document.getElementById('screen-gameover').classList.add('hidden');
+  initGame();
+  state = 'playing';
+  startBgMusic();
+  lastTime = performance.now();
+  requestAnimationFrame(loop);
+});
+
+document.getElementById('btn-pause').addEventListener('click', () => {
+  if (state === 'playing' || state === 'paused') togglePause();
+});
+document.getElementById('btn-music').addEventListener('click', toggleMusic);
+document.getElementById('btn-fullscreen').addEventListener('click', toggleFullscreen);
+
+// ── FPS counter ───────────────────────────────────────────────
+let lastTime = 0, fps = 0, fpsAccum = 0, fpsFrames = 0;
+const fpsEl = document.getElementById('fps-counter');
+
+// ── MAIN LOOP ─────────────────────────────────────────────────
+function loop(ts) {
+  if (state !== 'playing') return;
+
+  const dt = Math.min(ts - lastTime, 32); // cap at ~30 fps delta
+  lastTime = ts;
+
+  // FPS
+  fpsAccum += dt; fpsFrames++;
+  if (fpsAccum >= 500) {
+    fps = Math.round(fpsFrames / (fpsAccum / 1000));
+    fpsEl.textContent = fps + ' FPS';
+    fpsAccum = 0; fpsFrames = 0;
+  }
+
+  update(dt);
+  render();
+  requestAnimationFrame(loop);
+}
+
+// ── UPDATE ────────────────────────────────────────────────────
+function update(dt) {
+  const diff = DIFFICULTY[currentDiff];
+
+  /* ── Player paddle movement ── */
+  const PLAYER_SPEED = 7.5;
+  if (keys['w'] || keys['W'] || keys['ArrowUp']) {
+    player.dy = -PLAYER_SPEED;
+  } else if (keys['s'] || keys['S'] || keys['ArrowDown']) {
+    player.dy = PLAYER_SPEED;
+  } else {
+    player.dy *= 0.75; // friction
+  }
+  player.y = Math.max(0, Math.min(BASE_H - PADDLE_H, player.y + player.dy));
+
+  // trail for motion blur
+  player.trail.push(player.y);
+  if (player.trail.length > 6) player.trail.shift();
+
+  /* ── AI paddle movement ── */
+  // Introduce deliberate mistake sometimes
+  if (Math.random() < diff.mistakeChance) {
+    ai.mistakeOffset = (Math.random() - 0.5) * PADDLE_H * 0.9;
+  }
+  const targetY  = ball.y - PADDLE_H / 2 + ai.mistakeOffset;
+  const aiDiff   = targetY - ai.y;
+  ai.dy = Math.sign(aiDiff) * Math.min(Math.abs(aiDiff) * diff.aiReact, diff.aiSpeed);
+  ai.y  = Math.max(0, Math.min(BASE_H - PADDLE_H, ai.y + ai.dy));
+
+  ai.trail.push(ai.y);
+  if (ai.trail.length > 6) ai.trail.shift();
+
+  /* ── Ball movement ── */
+  ball.x += ball.vx;
+  ball.y += ball.vy;
+
+  // trail
+  ball.trail.push({ x: ball.x, y: ball.y, a: 1 });
+  if (ball.trail.length > 14) ball.trail.shift();
+
+  // Wall bounces (top / bottom)
+  if (ball.y - BALL_R <= 0) {
+    ball.y = BALL_R;
+    ball.vy = Math.abs(ball.vy);
+    sfxWallBounce();
+    spawnParticles(ball.x, 0, 6, C.particlePool);
+  }
+  if (ball.y + BALL_R >= BASE_H) {
+    ball.y = BASE_H - BALL_R;
+    ball.vy = -Math.abs(ball.vy);
+    sfxWallBounce();
+    spawnParticles(ball.x, BASE_H, 6, C.particlePool);
+  }
+
+  /* ── Paddle collision ── */
+  // Player paddle
+  if (
+    ball.vx < 0 &&
+    ball.x - BALL_R <= player.x + PADDLE_W &&
+    ball.x - BALL_R >= player.x &&
+    ball.y >= player.y &&
+    ball.y <= player.y + PADDLE_H
+  ) {
+    ball.x = player.x + PADDLE_W + BALL_R;
+    const relHit  = (ball.y - (player.y + PADDLE_H / 2)) / (PADDLE_H / 2); // -1..1
+    const bounceA = relHit * (Math.PI / 3.5); // max ~51°
+    ball.speed    = Math.min(ball.speed + SPEED_INC, BALL_SPEED_MAX);
+    ball.vx = ball.speed * Math.cos(bounceA);
+    ball.vy = ball.speed * Math.sin(bounceA);
+    sfxPaddleHit();
+    cameraShake();
+    spawnParticles(ball.x, ball.y, 14, [C.playerPaddle, '#ffffff']);
+  }
+
+  // AI paddle
+  if (
+    ball.vx > 0 &&
+    ball.x + BALL_R >= ai.x &&
+    ball.x + BALL_R <= ai.x + PADDLE_W &&
+    ball.y >= ai.y &&
+    ball.y <= ai.y + PADDLE_H
+  ) {
+    ball.x = ai.x - BALL_R;
+    const relHit  = (ball.y - (ai.y + PADDLE_H / 2)) / (PADDLE_H / 2);
+    const bounceA = relHit * (Math.PI / 3.5);
+    ball.speed    = Math.min(ball.speed + SPEED_INC, BALL_SPEED_MAX);
+    ball.vx = -ball.speed * Math.cos(bounceA);
+    ball.vy  = ball.speed * Math.sin(bounceA);
+    sfxPaddleHit();
+    cameraShake();
+    spawnParticles(ball.x, ball.y, 14, [C.aiPaddle, '#ffffff']);
+  }
+
+  /* ── Scoring ── */
+  if (ball.x + BALL_R < 0) {
+    aiScore++;
+    sfxScore();
+    spawnParticles(BASE_W / 2, BASE_H / 2, 28, C.particlePool);
+    updateScoreDOM();
+    if (aiScore >= WIN_SCORE) { endGame('ai'); return; }
+    resetBall(false);
+  }
+  if (ball.x - BALL_R > BASE_W) {
+    playerScore++;
+    sfxScore();
+    spawnParticles(BASE_W / 2, BASE_H / 2, 28, C.particlePool);
+    updateScoreDOM();
+    if (playerScore >= WIN_SCORE) { endGame('player'); return; }
+    resetBall(true);
+  }
+
+  /* ── Particles update ── */
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx; p.y += p.vy;
+    p.vy += 0.12; // gravity
+    p.life -= p.decay;
+    if (p.life <= 0) particles.splice(i, 1);
+  }
+}
+
+// ── GAME OVER ─────────────────────────────────────────────────
+function endGame(winner) {
+  state = 'gameover';
+  stopBgMusic();
+  const wt = document.getElementById('winner-text');
+  if (winner === 'player') {
+    wt.textContent   = '🏆 You Win!';
+    wt.className     = 'winner-text player';
+  } else {
+    wt.textContent   = '💀 AI Wins!';
+    wt.className     = 'winner-text ai';
+  }
+  document.getElementById('screen-gameover').classList.remove('hidden');
+}
+
+// ── RENDER ────────────────────────────────────────────────────
+function render() {
+  /* Background */
+  ctx.clearRect(0, 0, BASE_W, BASE_H);
+
+  // deep bg gradient
+  const bgGrad = ctx.createLinearGradient(0, 0, 0, BASE_H);
+  bgGrad.addColorStop(0, '#04021c');
+  bgGrad.addColorStop(1, '#02010f');
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, BASE_W, BASE_H);
+
+  // faint scanlines
+  ctx.save();
+  ctx.globalAlpha = 0.03;
+  for (let y = 0; y < BASE_H; y += 3) {
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, y, BASE_W, 1);
+  }
+  ctx.restore();
+
+  // center court circle
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.arc(BASE_W / 2, BASE_H / 2, 70, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+
+  // center dashed divider
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,255,255,0.07)';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([14, 10]);
+  ctx.beginPath();
+  ctx.moveTo(BASE_W / 2, 0);
+  ctx.lineTo(BASE_W / 2, BASE_H);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+
+  /* ── Particles ── */
+  for (const p of particles) {
+    ctx.save();
+    ctx.globalAlpha = p.life * 0.85;
+    ctx.fillStyle   = p.color;
+    ctx.shadowColor = p.color;
+    ctx.shadowBlur  = 8;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r * p.life, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /* ── Ball trail ── */
+  ball.trail.forEach((pt, i) => {
+    const frac = (i + 1) / ball.trail.length;
+    ctx.save();
+    ctx.globalAlpha = frac * 0.4;
+    ctx.fillStyle   = C.ball;
+    ctx.shadowColor = C.ballGlow;
+    ctx.shadowBlur  = 16 * frac;
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, BALL_R * frac * 0.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  });
+
+  /* ── Ball ── */
+  // outer glow
+  const ballGlowGrad = ctx.createRadialGradient(ball.x, ball.y, 0, ball.x, ball.y, BALL_R * 4);
+  ballGlowGrad.addColorStop(0, 'rgba(255,230,0,0.35)');
+  ballGlowGrad.addColorStop(1, 'rgba(255,230,0,0)');
+  ctx.fillStyle = ballGlowGrad;
+  ctx.beginPath();
+  ctx.arc(ball.x, ball.y, BALL_R * 4, 0, Math.PI * 2);
+  ctx.fill();
+
+  // core
+  ctx.save();
+  ctx.shadowColor = C.ball;
+  ctx.shadowBlur  = 28;
+  ctx.fillStyle   = C.ball;
+  ctx.beginPath();
+  ctx.arc(ball.x, ball.y, BALL_R, 0, Math.PI * 2);
+  ctx.fill();
+  // specular highlight
+  ctx.fillStyle = 'rgba(255,255,255,0.7)';
+  ctx.beginPath();
+  ctx.arc(ball.x - 2.5, ball.y - 2.5, BALL_R * 0.35, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  /* ── Paddles ── */
+  drawPaddle(player, C.playerPaddle, 'left');
+  drawPaddle(ai,     C.aiPaddle,     'right');
+
+  /* ── HUD markers (hit zone indicators on paddle edges) ── */
+  drawPaddleEdgeGlow(player.x + PADDLE_W, player.y, C.playerPaddle);
+  drawPaddleEdgeGlow(ai.x, ai.y, C.aiPaddle);
+}
+
+function drawPaddle(pad, color, side) {
+  const x = pad.x, w = PADDLE_W, h = PADDLE_H;
+
+  // Motion-blur ghost trail
+  pad.trail.forEach((gy, i) => {
+    const frac = (i + 1) / pad.trail.length;
+    ctx.save();
+    ctx.globalAlpha = frac * 0.15;
+    ctx.fillStyle   = color;
+    roundRect(ctx, x, gy, w, h, 5);
+    ctx.fill();
+    ctx.restore();
+  });
+
+  // Outer glow
+  ctx.save();
+  ctx.shadowColor = color;
+  ctx.shadowBlur  = 28;
+  ctx.fillStyle   = color;
+  roundRect(ctx, x, pad.y, w, h, 5);
+  ctx.fill();
+  ctx.restore();
+
+  // Body gradient
+  const gr = ctx.createLinearGradient(x, pad.y, x + w, pad.y);
+  gr.addColorStop(0, 'rgba(255,255,255,0.25)');
+  gr.addColorStop(1, 'rgba(255,255,255,0.02)');
+  ctx.save();
+  ctx.fillStyle = gr;
+  roundRect(ctx, x, pad.y, w, h, 5);
+  ctx.fill();
+  ctx.restore();
+
+  // Inner highlight stripe
+  ctx.save();
+  ctx.fillStyle = 'rgba(255,255,255,0.55)';
+  roundRect(ctx, x + (side === 'left' ? 2 : w - 4), pad.y + 6, 2, h - 12, 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawPaddleEdgeGlow(x, y, color) {
+  ctx.save();
+  const gr = ctx.createLinearGradient(x - 8, y, x - 8, y + PADDLE_H);
+  gr.addColorStop(0,   'transparent');
+  gr.addColorStop(0.5, color);
+  gr.addColorStop(1,   'transparent');
+  ctx.globalAlpha = 0.25;
+  ctx.fillStyle   = gr;
+  ctx.fillRect(x - 6, y, 4, PADDLE_H);
+  ctx.restore();
+}
+
+// ── Utility: rounded rect ─────────────────────────────────────
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+/* ── Initial idle render (so canvas isn't blank before start) ── */
+(function idleRender() {
+  if (state !== 'idle') return;
+  render(); // just draw the blank arena
+})();
+</script>
+</body>
+</html>
